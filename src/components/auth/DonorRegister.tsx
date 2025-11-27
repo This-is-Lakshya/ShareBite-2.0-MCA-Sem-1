@@ -45,7 +45,6 @@ export function DonorRegister() {
       });
     }
       
-      alert("Registration successful!");
       toast.success("Registration successful!", {
         position: "top-center"
       });

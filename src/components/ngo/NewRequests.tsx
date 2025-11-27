@@ -6,12 +6,14 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { getFirestore, collection, onSnapshot, doc, updateDoc, addDoc } from "firebase/firestore";
 import { fireBaseApp } from '../../firebase.js';
+import emailjs from 'emailjs-com';
 
 interface Request {
-  id: string; // Firestore doc ID
+  id: string;
   donorId: string;
   donorName: string;
-  quantity: string; // e.g., "5 kg", "10 meals"
+  donorEmail: string;
+  quantity: string;
   foodType: 'raw' | 'cooked' | 'packaged';
   location: string;
   status: string;
@@ -29,9 +31,8 @@ export function NewRequests() {
   // Fetch requests from Firestore in real-time
   useEffect(() => {
     const unsub = onSnapshot(collection(db, "donationRequests"), (snapshot) => {
-      const data = snapshot.docs
-        .map(doc => ({ id: doc.id, ...doc.data() })) as Request[];
-      setRequests(data.filter(r => r.status === "pending")); // only show pending requests
+      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Request[];
+      setRequests(data.filter(r => r.status === "pending"));
     });
 
     return () => unsub();
@@ -46,7 +47,6 @@ export function NewRequests() {
   const handleConfirmAccept = async () => {
     if (!selectedRequest) return;
 
-    // Parse numeric quantity from string (assumes format like "5 kg" or "10 meals")
     const match = selectedRequest.quantity.match(/([\d.]+)/);
     const requestedQty = match ? parseFloat(match[1]) : 0;
     const acceptedMatch = acceptQuantity.match(/([\d.]+)/);
@@ -57,26 +57,49 @@ export function NewRequests() {
       return;
     }
 
-    // Update Firestore document with accepted quantity
+    // Update accepted request in Firestore
     await updateDoc(doc(db, "donationRequests", selectedRequest.id), {
       status: "accepted",
       acceptedQuantity: acceptQuantity
     });
 
-    // If some quantity is remaining, create a new pending request for the rest
+    // Create new pending request for leftover quantity
     if (acceptedQty < requestedQty) {
-      const unit = selectedRequest.quantity.replace(/[0-9.]/g, '').trim(); // get unit like "kg" or "meals"
+      const unit = selectedRequest.quantity.replace(/[0-9.]/g, '').trim();
       const remainingQty = (requestedQty - acceptedQty) + ' ' + unit;
 
       await addDoc(collection(db, "donationRequests"), {
         donorId: selectedRequest.donorId,
         donorName: selectedRequest.donorName,
+        donorEmail: selectedRequest.donorEmail,
         quantity: remainingQty,
         foodType: selectedRequest.foodType,
         location: selectedRequest.location,
         status: "pending"
       });
     }
+
+    // ------------------ SEND EMAIL USING EMAILJS ------------------
+    try {
+      await emailjs.send(
+        "default_service",
+        "template_i0rsb6e",
+        {
+          donor_name: selectedRequest.donorName,
+          donor_email: selectedRequest.donorEmail,
+          accepted_quantity: acceptQuantity,
+          requested_quantity: selectedRequest.quantity,
+          food_type: selectedRequest.foodType,
+          location: selectedRequest.location,
+        },
+        "komQyHIVGNNphiys5"
+      );
+
+      console.log("Email sent successfully");
+    } catch (error) {
+      console.error("Email sending failed:", error);
+    }
+    // --------------------------------------------------------------
 
     setShowAcceptDialog(false);
     setShowSuccessDialog(true);
@@ -120,10 +143,10 @@ export function NewRequests() {
                 <td className="px-6 py-4 text-sm text-gray-900">{request.location}</td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm">
                   <div className="flex gap-2">
-                    <button onClick={() => handleContact(request)} className="p-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition-colors" title="Contact">
+                    <button onClick={() => handleContact(request)} className="p-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition-colors">
                       <MessageCircle className="w-4 h-4 text-gray-600" />
                     </button>
-                    <button onClick={() => handleAcceptClick(request)} className="p-2 rounded-lg bg-gradient-to-r from-[#ff5f3f] to-[#fda600] hover:opacity-90 transition-opacity" title="Accept">
+                    <button onClick={() => handleAcceptClick(request)} className="p-2 rounded-lg bg-gradient-to-r from-[#ff5f3f] to-[#fda600] hover:opacity-90">
                       <Check className="w-4 h-4 text-white" />
                     </button>
                   </div>
@@ -150,6 +173,7 @@ export function NewRequests() {
                 </span>
               </div>
             </div>
+
             <div className="space-y-2 mb-4">
               <div className="flex justify-between text-sm">
                 <span className="text-gray-500">Quantity:</span>
@@ -160,12 +184,13 @@ export function NewRequests() {
                 <span className="text-gray-900 text-right">{request.location}</span>
               </div>
             </div>
+
             <div className="flex gap-2">
-              <button onClick={() => handleContact(request)} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 transition-colors text-sm">
+              <button onClick={() => handleContact(request)} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm">
                 <MessageCircle className="w-4 h-4 text-gray-600" /> Contact
               </button>
-              <button onClick={() => handleAcceptClick(request)} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-gradient-to-r from-[#ff5f3f] to-[#fda600] hover:opacity-90 transition-opacity text-sm">
-                <Check className="w-4 h-4 text-white" /> Accept
+              <button onClick={() => handleAcceptClick(request)} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-gradient-to-r from-[#ff5f3f] to-[#fda600] text-white hover:opacity-90 text-sm">
+                <Check className="w-4 h-4" /> Accept
               </button>
             </div>
           </div>
@@ -178,6 +203,7 @@ export function NewRequests() {
           <DialogHeader>
             <DialogTitle>Accept Donation Request</DialogTitle>
           </DialogHeader>
+
           <div className="py-4">
             <Label htmlFor="quantity">How much quantity do you want to accept?</Label>
             <Input
@@ -188,9 +214,14 @@ export function NewRequests() {
               className="mt-2"
             />
           </div>
+
           <DialogFooter className="flex-col sm:flex-row gap-2">
-            <Button variant="outline" onClick={() => setShowAcceptDialog(false)} className="w-full sm:w-auto">Cancel</Button>
-            <Button onClick={handleConfirmAccept} className="w-full sm:w-auto bg-gradient-to-r from-[#ff5f3f] to-[#fda600] text-white hover:opacity-90">Confirm</Button>
+            <Button variant="outline" onClick={() => setShowAcceptDialog(false)} className="w-full sm:w-auto">
+              Cancel
+            </Button>
+            <Button onClick={handleConfirmAccept} className="w-full sm:w-auto bg-gradient-to-r from-[#ff5f3f] to-[#fda600] text-white">
+              Confirm
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -201,14 +232,18 @@ export function NewRequests() {
           <DialogHeader>
             <DialogTitle>Success!</DialogTitle>
           </DialogHeader>
+
           <div className="py-4 flex flex-col items-center justify-center">
             <div className="w-16 h-16 rounded-full bg-gradient-to-r from-[#ff5f3f] to-[#fda600] flex items-center justify-center mb-4">
               <Check className="w-8 h-8 text-white" />
             </div>
             <p className="text-center text-gray-900">Request accepted successfully!</p>
           </div>
+
           <DialogFooter>
-            <Button onClick={() => setShowSuccessDialog(false)} className="w-full bg-gradient-to-r from-[#ff5f3f] to-[#fda600] text-white hover:opacity-90">Done</Button>
+            <Button onClick={() => setShowSuccessDialog(false)} className="w-full bg-gradient-to-r from-[#ff5f3f] to-[#fda600] text-white">
+              Done
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

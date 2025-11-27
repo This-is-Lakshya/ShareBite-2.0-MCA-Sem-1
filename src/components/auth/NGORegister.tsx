@@ -53,7 +53,6 @@ export function NGORegister() {
       });
     }
 
-    alert("Registration successful!");
     toast.success("Registration successful!", {
       position: "top-center"
     });
